@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kinetic</string>
+    <string name="accessibility_service_description">Kinetic Void Focus Guard monitors app launches to enforce productivity sessions. When a blocked app is opened during an active Void session, it displays a full-screen focus overlay.</string>
+</resources>

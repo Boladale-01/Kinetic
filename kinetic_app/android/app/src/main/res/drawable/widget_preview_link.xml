@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="100dp"
+    android:viewportWidth="200"
+    android:viewportHeight="100">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M8,8h184v84H8z" />
+    <path
+        android:strokeColor="#FFB800"
+        android:strokeWidth="3"
+        android:pathData="M8,8h184v84H8z" />
+    <!-- Title text box -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,24h100v10H24z" />
+    <!-- Download Button preview -->
+    <path
+        android:fillColor="#FFB800"
+        android:pathData="M24,56h152v20H24z" />
+</vector>

@@ -1,0 +1,33 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="200dp"
+    android:viewportWidth="200"
+    android:viewportHeight="200">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M8,8h184v184H8z" />
+    <path
+        android:strokeColor="#FFB800"
+        android:strokeWidth="3"
+        android:pathData="M8,8h184v184H8z" />
+    <!-- Spinner rings -->
+    <group android:pivotX="100" android:pivotY="90">
+        <path
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="6"
+            android:pathData="M100,50 A40,40 0 1,1 99.9,50" />
+        <path
+            android:fillColor="#FFB800"
+            android:pathData="M100,34 A16,16 0 1,1 99.9,34" />
+        <path
+            android:fillColor="#FF3300"
+            android:pathData="M60,116 A16,16 0 1,1 59.9,116" />
+        <path
+            android:fillColor="#FFB800"
+            android:pathData="M140,116 A16,16 0 1,1 139.9,140" />
+    </group>
+    <!-- Spin Button preview -->
+    <path
+        android:fillColor="#1AFFFFFF"
+        android:pathData="M24,152h152v20H24z" />
+</vector>

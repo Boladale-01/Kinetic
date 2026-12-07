@@ -1,0 +1,24 @@
+# Binaries & build outputs
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+node_modules/
+kinetic_app/build/
+kinetic_app/.dart_tool/
+kinetic_app/.flutter-plugins
+kinetic_app/.flutter-plugins-dependencies
+kinetic_app/android/.gradle/
+kinetic_app/android/app/build/
+kinetic_app/android/nowbar/build/
+kinetic_app/android/local.properties
+
+# Secrets & IDE
+.env
+.env.*
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db

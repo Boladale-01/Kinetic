@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="200dp"
+    android:height="200dp"
+    android:viewportWidth="200"
+    android:viewportHeight="200">
+    <path
+        android:fillColor="#000000"
+        android:pathData="M8,8h184v184H8z" />
+    <path
+        android:strokeColor="#FFB800"
+        android:strokeWidth="3"
+        android:pathData="M8,8h184v184H8z" />
+    <!-- Center Streak Count -->
+    <path
+        android:fillColor="#FFB800"
+        android:pathData="M60,40h80v24H60z" />
+    <!-- Day squares -->
+    <path
+        android:fillColor="#FFB800"
+        android:pathData="M24,120h16v16H24z M52,120h16v16H52z M80,120h16v16H80z" />
+    <path
+        android:fillColor="#333333"
+        android:pathData="M108,120h16v16H108z M136,120h16v16H136z M164,120h16v16H164z" />
+</vector>
