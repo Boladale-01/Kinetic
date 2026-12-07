@@ -2,7 +2,7 @@ name: kinetic_app
 description: "KINETIC — High-Performance Productivity Ecosystem"
 publish_to: 'none'
 
-version: 9.0.0+9
+version: 9.1.0+10
 
 environment:
   sdk: ^3.9.0

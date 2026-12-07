@@ -388,22 +388,32 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "getInstalledApps" -> {
-                        val pm = packageManager
-                        val apps = pm.getInstalledApplications(android.content.pm.PackageManager.GET_META_DATA)
-                        val list = mutableListOf<Map<String, Any>>()
-                        for (app in apps) {
-                            val isSystem = (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
-                            val launchIntent = pm.getLaunchIntentForPackage(app.packageName)
-                            if (launchIntent != null) {
-                                val label = pm.getApplicationLabel(app).toString()
-                                list.add(mapOf(
-                                    "packageName" to app.packageName,
-                                    "name" to label,
-                                    "isSystem" to isSystem
-                                ))
+                        java.util.concurrent.Executors.newSingleThreadExecutor().execute {
+                            try {
+                                val pm = packageManager
+                                val launcherIntent = Intent(Intent.ACTION_MAIN, null).apply {
+                                    addCategory(Intent.CATEGORY_LAUNCHER)
+                                }
+                                val resolved = pm.queryIntentActivities(launcherIntent, 0)
+                                val seen = HashSet<String>()
+                                val list = mutableListOf<Map<String, Any>>()
+                                for (ri in resolved) {
+                                    val ai = ri.activityInfo?.applicationInfo ?: continue
+                                    if (!seen.add(ai.packageName)) continue
+                                    val isSystem = (ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+                                    val label = ri.loadLabel(pm)?.toString() ?: ai.packageName
+                                    list.add(mapOf(
+                                        "packageName" to ai.packageName,
+                                        "name" to label,
+                                        "isSystem" to isSystem
+                                    ))
+                                }
+                                val sorted = list.sortedBy { (it["name"] as? String)?.lowercase() ?: "" }
+                                runOnUiThread { result.success(sorted) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.success(emptyList<Map<String, Any>>()) }
                             }
                         }
-                        result.success(list.sortedBy { (it["name"] as? String)?.lowercase() ?: "" })
                     }
                     "getLaunchTool" -> {
                         val t = launchTool
@@ -416,8 +426,10 @@ class MainActivity : FlutterActivity() {
                             result.success(null)
                             return@setMethodCallHandler
                         }
-                        val bytes = getAppIconBytes(packageName)
-                        result.success(bytes)
+                        java.util.concurrent.Executors.newCachedThreadPool().execute {
+                            val bytes = getAppIconBytes(packageName)
+                            runOnUiThread { result.success(bytes) }
+                        }
                     }
                     "getNotificationHealth" -> {
                         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager

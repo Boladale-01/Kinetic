@@ -47,7 +47,7 @@ class GithubReleaseInfo {
 /// Fetches `/releases/latest` (with fallback to `/releases`), selects the best
 /// ABI-matching APK asset, downloads with progress, and invokes Android's package installer.
 class GithubUpdaterService {
-  static const String currentVersion = '9.0.0';
+  static const String currentVersion = '9.1.0';
   static const String defaultRepo = 'Boladale-01/Kinetic';
   static const String _repoPrefKey = 'kinetic_github_updater_repo';
 

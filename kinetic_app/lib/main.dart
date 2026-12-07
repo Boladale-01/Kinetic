@@ -34,7 +34,8 @@ import 'ui/calendar/event_creation_sheet.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await NotificationService().initialize();
+  // Initialize notifications asynchronously so first frame never stalls
+  unawaited(NotificationService().initialize());
   String? initialPersona;
   try {
     final prefs = await SharedPreferences.getInstance();
@@ -174,10 +175,19 @@ class AppState extends ChangeNotifier {
         debugPrint("Failed to restore SharedPreferences state: $e");
       }
 
-      dbTasks = await DbHelper().getTasks();
-      dbEvents = await DbHelper().getEvents();
-      
-      final dbShots = await DbHelper().getShots();
+      // Load all SQLite tables in parallel for fast cold start
+      final dbResults = await Future.wait([
+        DbHelper().getTasks(),
+        DbHelper().getEvents(),
+        DbHelper().getShots(),
+        DbHelper().getIdeas(),
+        DbHelper().getProjects(),
+      ]);
+
+      dbTasks = dbResults[0] as List<TaskModel>;
+      dbEvents = dbResults[1] as List<EventModel>;
+
+      final dbShots = dbResults[2] as List<ShotItem>;
       if (dbShots.isNotEmpty) {
         shots.clear();
         shots.addAll(dbShots);
@@ -187,7 +197,7 @@ class AppState extends ChangeNotifier {
         }
       }
 
-      final dbIdeas = await DbHelper().getIdeas();
+      final dbIdeas = dbResults[3] as List<IdeaItem>;
       if (dbIdeas.isNotEmpty) {
         ideas.clear();
         ideas.addAll(dbIdeas);
@@ -197,7 +207,7 @@ class AppState extends ChangeNotifier {
         }
       }
 
-      final dbProjects = await DbHelper().getProjects();
+      final dbProjects = dbResults[4] as List<ProjectModel>;
       projects.clear();
       projects.addAll(dbProjects);
 
@@ -240,9 +250,10 @@ class AppState extends ChangeNotifier {
       debugPrint('AppState: Failed to restore Void state: $e');
     }
 
-    try {
+    // Defer installed-app scan until after the first UI frame renders
+    Future.delayed(const Duration(milliseconds: 350), () {
       loadInstalledApps();
-    } catch (_) {}
+    });
 
     Timer.periodic(const Duration(seconds: 15), (timer) {
       syncVoidLockState();
@@ -1519,27 +1530,9 @@ class _KineticAppState extends State<KineticApp> with WidgetsBindingObserver {
             ),
           ),
           home: Scaffold(
-            backgroundColor: bgColor,
+            backgroundColor: KineticTokens.canvas(isDark),
             body: Stack(
               children: [
-                // Global cinematic noise overlay (subtle visual indicator)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: Opacity(
-                      opacity: 0.02,
-                      child: Container(
-                        decoration: const BoxDecoration(
-                          image: DecorationImage(
-                            image: NetworkImage(
-                              "https://images.unsplash.com/photo-1541701494587-cb58502866ab?auto=format&fit=crop&q=80&w=100",
-                            ),
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
                 // Main Switcher
                 SafeArea(
                   child: _buildScreen(_appState.activeScreen),
@@ -5349,48 +5342,168 @@ class _DashboardTabState extends State<DashboardTab> {
       return false;
     }).toList();
 
-    final Color accentColor = const Color(0xFFFFB800);
+    final isDark = widget.appState.themeSliderPercentage >= 50.0;
+    final Color accentColor = KineticTokens.amber(isDark);
+    final surface = KineticTokens.surface(isDark);
+    final border = KineticTokens.borderSubtle(isDark);
+    final textPrimary = KineticTokens.textPrimary(isDark);
+    final textSecondary = KineticTokens.textSecondary(isDark);
+    final textMuted = KineticTokens.textMuted(isDark);
+    final completedToday = dayTasks.where((t) => t.isCompleted).length;
+    final blockedCount = widget.appState.blocks.where((b) => b.blocked).length;
+    final dateLabel = DateFormat('EEEE · MMM d').format(widget.appState.selectedDay).toUpperCase();
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // v9 Figma Greeting + Streak Pill Header
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 8.0),
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Text(
-                  widget.appState.isWeekView ? "WEEKLY BOARD" : "DAILY FOCUS",
-                  style: GoogleFonts.spaceMono(
-                    fontSize: 12,
-                    color: white60,
-                    fontWeight: FontWeight.bold,
-                    letterSpacing: 1.5,
-                  ),
-                ),
-                OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: accentColor.withOpacity(0.5)),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
-                  ),
-                  onPressed: () {
-                    widget.appState.updateWeekView(!widget.appState.isWeekView);
-                  },
-                  child: Text(
-                    widget.appState.isWeekView ? "SWITCH TO DAY" : "SWITCH TO WEEK",
-                    style: GoogleFonts.spaceMono(
-                      color: accentColor,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      dateLabel,
+                      style: GoogleFonts.spaceMono(
+                        fontSize: 10,
+                        color: textMuted,
+                        letterSpacing: 1.2,
+                      ),
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Text(
+                      widget.appState.isWeekView ? "Weekly Board" : "Stay Locked In",
+                      style: GoogleFonts.spaceGrotesk(
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                        color: textPrimary,
+                        letterSpacing: -0.5,
+                      ),
+                    ),
+                  ],
+                ),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: KineticTokens.amberMuted(isDark),
+                        border: Border.all(color: accentColor),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        "${widget.appState.streakCount}D STREAK",
+                        style: GoogleFonts.spaceMono(
+                          fontSize: 10,
+                          fontWeight: FontWeight.bold,
+                          color: accentColor,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    GestureDetector(
+                      onTap: () => widget.appState.updateWeekView(!widget.appState.isWeekView),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: surface,
+                          border: Border.all(color: border),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          widget.appState.isWeekView ? "DAY" : "WEEK",
+                          style: GoogleFonts.spaceMono(
+                            color: textSecondary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
           ),
+
+          // v9 Figma 3-Up Quick Metrics Strip
+          if (!widget.appState.isWeekView)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 2, 20, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: surface,
+                        border: Border.all(color: border),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text("TASKS", style: GoogleFonts.spaceMono(fontSize: 9, fontWeight: FontWeight.bold, color: textMuted, letterSpacing: 1.0)),
+                          const SizedBox(height: 4),
+                          Text("$completedToday/${dayTasks.length}", style: GoogleFonts.spaceGrotesk(fontSize: 18, fontWeight: FontWeight.bold, color: textPrimary)),
+                          const SizedBox(height: 2),
+                          Text(dayTasks.isEmpty ? "CLEAR" : "${((completedToday / dayTasks.length) * 100).round()}% DONE", style: GoogleFonts.spaceMono(fontSize: 8, color: textSecondary)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: surface,
+                        border: Border.all(color: border),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text("EVENTS", style: GoogleFonts.spaceMono(fontSize: 9, fontWeight: FontWeight.bold, color: textMuted, letterSpacing: 1.0)),
+                          const SizedBox(height: 4),
+                          Text("${dayEvents.length}", style: GoogleFonts.spaceGrotesk(fontSize: 18, fontWeight: FontWeight.bold, color: accentColor)),
+                          const SizedBox(height: 2),
+                          Text("SCHEDULED", style: GoogleFonts.spaceMono(fontSize: 8, color: textSecondary)),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: surface,
+                        border: Border.all(color: border),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text("VOID", style: GoogleFonts.spaceMono(fontSize: 9, fontWeight: FontWeight.bold, color: textMuted, letterSpacing: 1.0)),
+                          const SizedBox(height: 4),
+                          Text(widget.appState.isVoidActive ? "ACTIVE" : "ARMED", style: GoogleFonts.spaceGrotesk(fontSize: 18, fontWeight: FontWeight.bold, color: KineticTokens.success(isDark))),
+                          const SizedBox(height: 2),
+                          Text("$blockedCount APPS", style: GoogleFonts.spaceMono(fontSize: 8, color: textSecondary)),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           if (widget.appState.isWeekView)
             _buildWeekToDoView(context)
           else ...[
@@ -7807,129 +7920,259 @@ class _VoidTabState extends State<VoidTab> {
               ),
             ),
 
-          // VOID Lockout Control Card
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: const Color(0xFFFFB800).withOpacity(0.05),
-              border: Border.all(color: const Color(0xFFFFB800).withOpacity(0.3)),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.bolt, color: Color(0xFFFFB800), size: 20),
-                    const SizedBox(width: 8),
-                    Text(
-                      "VOID DISTRACTION LOCKOUT",
-                      style: GoogleFonts.spaceMono(
-                        fontSize: 12,
-                        color: const Color(0xFFFFB800),
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.5,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  "Lock down distracting applications and enter high-intensity focus mode. Standard mode allows a 2s press-to-abort. Absolute mode locks the device completely until the timer runs out.",
-                  style: GoogleFonts.inter(fontSize: 13, color: white60, height: 1.4),
-                ),
-                const SizedBox(height: 20),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFFFFB800),
-                    foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
-                  ),
-                  onPressed: () => _showPreFlightDialog(context),
-                  child: Text(
-                    "INITIATE T-MINUS LOCKOUT",
-                    style: GoogleFonts.spaceMono(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.5,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
+          // v9 Figma Void Focus Ring + Preset Selector Card
+          Builder(
+            builder: (context) {
+              final isDark = widget.appState.themeSliderPercentage >= 50.0;
+              final amber = KineticTokens.amber(isDark);
+              final surface = KineticTokens.surface(isDark);
+              final surfaceSubtle = KineticTokens.surfaceSubtle(isDark);
+              final surfaceElev = KineticTokens.surfaceElevated(isDark);
+              final border = KineticTokens.borderSubtle(isDark);
+              final textPrimary = KineticTokens.textPrimary(isDark);
+              final textSecondary = KineticTokens.textSecondary(isDark);
+              final blockedApps = widget.appState.blocks.where((b) => b.blocked).toList();
+              final currentMins = (widget.appState.timerDurationSeconds / 60).round().clamp(5, 180);
 
-          // Manage Apps Button
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              color: white.withOpacity(0.02),
-              border: Border.all(color: white.withOpacity(0.1)),
-              borderRadius: BorderRadius.circular(4),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      "APPLICATION BLOCKS",
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                    decoration: BoxDecoration(
+                      color: surface,
+                      border: Border.all(color: border),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 176,
+                          height: 176,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: surfaceSubtle,
+                            border: Border.all(color: amber, width: 3.5),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(
+                                "${currentMins.toString().padLeft(2, '0')}:00",
+                                style: GoogleFonts.spaceGrotesk(
+                                  fontSize: 40,
+                                  fontWeight: FontWeight.bold,
+                                  color: textPrimary,
+                                  letterSpacing: -1.5,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                widget.appState.voidIntensity == 'absolute' ? "STRICT LOCK" : "DEEP WORK",
+                                style: GoogleFonts.spaceMono(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: amber,
+                                  letterSpacing: 1.4,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          alignment: WrapAlignment.center,
+                          children: [15, 25, 45, 60, 90].map((m) {
+                            final active = currentMins == m;
+                            return GestureDetector(
+                              onTap: () {
+                                widget.appState.setTimerPreset(m, "DEEP WORK (${m}M)");
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                decoration: BoxDecoration(
+                                  color: active ? amber : surfaceElev,
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  "${m}M",
+                                  style: GoogleFonts.spaceMono(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: active ? const Color(0xFF070708) : textSecondary,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Hard Lock Protocol Card
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    decoration: BoxDecoration(
+                      color: surface,
+                      border: Border.all(color: border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                "HARD LOCK PROTOCOL",
+                                style: GoogleFonts.spaceMono(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: textPrimary,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                "Prevents early exit & app bypass until timer ends",
+                                style: GoogleFonts.spaceGrotesk(
+                                  fontSize: 12,
+                                  color: textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Switch(
+                          value: widget.appState.voidIntensity == 'absolute',
+                          activeColor: amber,
+                          onChanged: (val) {
+                            setState(() {
+                              widget.appState.voidIntensity = val ? 'absolute' : 'standard';
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+
+                  // Shielded Apps Preview Card (with live native app icons)
+                  Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: surface,
+                      border: Border.all(color: border),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              "${blockedApps.length} APPS SHIELDED",
+                              style: GoogleFonts.spaceMono(
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                                color: textSecondary,
+                                letterSpacing: 1.0,
+                              ),
+                            ),
+                            GestureDetector(
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (context) => VoidAppSelectionScreen(appState: widget.appState),
+                                  ),
+                                );
+                              },
+                              child: Text(
+                                "MANAGE →",
+                                style: GoogleFonts.spaceMono(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                  color: amber,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            ...blockedApps.take(4).map((app) => Container(
+                              width: 38,
+                              height: 38,
+                              margin: const EdgeInsets.only(right: 8),
+                              decoration: BoxDecoration(
+                                color: surfaceElev,
+                                border: Border.all(color: border),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              alignment: Alignment.center,
+                              child: AppIconWidget(
+                                packageName: app.id,
+                                fallbackIcon: app.icon,
+                                size: 22,
+                              ),
+                            )),
+                            if (blockedApps.length > 4)
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: surfaceElev,
+                                  border: Border.all(color: border),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                alignment: Alignment.center,
+                                child: Text(
+                                  "+${blockedApps.length - 4}",
+                                  style: GoogleFonts.spaceMono(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.bold,
+                                    color: textSecondary,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // Primary Amber CTA
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: amber,
+                      foregroundColor: const Color(0xFF070708),
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      elevation: 0,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    ),
+                    onPressed: () => _showPreFlightDialog(context),
+                    child: Text(
+                      "INITIATE VOID SESSION",
                       style: GoogleFonts.spaceMono(
                         fontSize: 12,
-                        color: white,
                         fontWeight: FontWeight.bold,
-                        letterSpacing: 1.5,
+                        letterSpacing: 1.2,
                       ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      color: const Color(0xFFFFB800).withOpacity(0.15),
-                      child: Text(
-                        "${widget.appState.blocks.where((b) => b.blocked).length} BLOCKED",
-                        style: GoogleFonts.spaceMono(
-                          fontSize: 10,
-                          color: const Color(0xFFFFB800),
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  "Configure which installed packages are blocked when the Void Protocol is active.",
-                  style: GoogleFonts.inter(fontSize: 13, color: white60, height: 1.4),
-                ),
-                const SizedBox(height: 20),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: white,
-                    foregroundColor: Colors.black,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(2)),
-                  ),
-                  onPressed: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) => VoidAppSelectionScreen(appState: widget.appState),
-                      ),
-                    );
-                  },
-                  child: Text(
-                    "MANAGE BLOCKED APPLICATIONS",
-                    style: GoogleFonts.spaceMono(
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 1.0,
                     ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              );
+            },
           ),
           const SizedBox(height: 24),
 
@@ -10811,13 +11054,14 @@ class AnalyticsTab extends StatelessWidget {
   }
 
   Widget _buildStatCard(String label, String value, String unit, {String? sub, Color? subColor}) {
+    final isDark = appState.themeSliderPercentage >= 50.0;
     return Container(
       padding: const EdgeInsets.all(16),
       height: 140,
       decoration: BoxDecoration(
-        color: white.withOpacity(0.02),
-        border: Border.all(color: white.withOpacity(0.1)),
-        borderRadius: BorderRadius.circular(4),
+        color: KineticTokens.surface(isDark),
+        border: Border.all(color: KineticTokens.borderSubtle(isDark)),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
